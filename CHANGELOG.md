@@ -1,0 +1,15 @@
+# Change history
+
+## 0.5.0-dev · 2026-12-17 · unreleased
+
+Extend the design to 30 stable role names with editor cues, a fourth chart series, boolean emphasis overrides and combined interaction state.
+
+Add 23 semantic roles, light and dark designs, RGB, indexed and monochrome resolution, contrast checks and optional JSON and TOML configuration.
+
+## 0.5.0-dev · 2026-12-16 · unreleased
+
+- Added portable role styling, monochrome focus and match emphasis, stable command names and runtime theme cycling.
+
+Derived from the tracked Weft source at `9ec77472c43c595b4a873b20128f6551098765f3`. Earlier history remains in the original repository.
+
+Theme::ALL lists five identities. Vesper is the default. resolve(true) yields Mono. colors returns optional indexed foreground, background, selection, accent, highlight, muted and alert values. A renderer supplies typography and emphasis.

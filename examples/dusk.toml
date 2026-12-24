@@ -1,0 +1,14 @@
+extends = "vesper"
+border = "rounded"
+padding = 1
+reduced_motion = false
+
+[foreground]
+accent = "#edc4ff"
+active = "#e2aaff"
+border = "#79648f"
+success = "#94dfbd"
+
+[background]
+focus = "#493561"
+focus_match = "#493561"

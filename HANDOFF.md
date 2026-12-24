@@ -1,0 +1,13 @@
+# bd-theme checkpoint · 2026-12-17
+
+Extend the design to 30 stable role names with editor cues, a fourth chart series, boolean emphasis overrides and combined interaction state.
+
+Use [design.rs](src/design.rs) to resolve roles and [files.rs](src/files.rs) for explicit configuration. Exercise `cargo run --locked --features files --example palette`. The gallery keeps the previous snapshot on reload errors.
+
+**Development branch.** Provide stable visual roles independently of the renderer.
+
+Read [src/lib.rs](src/lib.rs) for the current contract. Use `./scripts/check` for formatting, type checks, Clippy, tests, Rustdoc and the example. The ecosystem checkpoint tracks the separate archive consumer test.
+
+Check [roles.rs](src/roles.rs) for portable styles. Compare the same role in Weft panels and bdprocess with and without `NO_COLOR`.
+
+**Next investigation.** Check light and dark palette contrast on physical terminals with remapped palettes and in monochrome.

@@ -1,5 +1,9 @@
 # Change history
 
+## Expanded palettes · 2026-12-26
+
+Add Obsidian, Dawn, Ocean, Forest, Rose, Solar, Arctic and Midnight. Preserve the original identifiers, colors and monochrome behavior; verify all 30 new role pairs at 4.5:1 nominal contrast.
+
 ## 0.5.0-dev · 2026-12-17 · unreleased
 
 Extend the design to 30 stable role names with editor cues, a fourth chart series, boolean emphasis overrides and combined interaction state.

@@ -161,3 +161,20 @@ fn editor_roles_and_emphasis_obey_depth() {
     );
     assert!(Design::parse("[reverse]\ncaret=1").is_err());
 }
+
+#[test]
+fn every_identity_round_trips_and_can_be_inherited() {
+    for theme in Theme::ALL {
+        let name = theme.name();
+        assert_eq!(
+            serde_json::to_string(&theme).unwrap(),
+            format!("\"{name}\"")
+        );
+        assert_eq!(
+            serde_json::from_str::<Theme>(&format!("\"{name}\"")).unwrap(),
+            theme
+        );
+        let inherited = Design::parse(&format!("extends='{name}'")).unwrap();
+        assert_eq!(inherited, Design::from(theme));
+    }
+}

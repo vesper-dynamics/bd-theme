@@ -84,7 +84,10 @@ pub struct Paint {
 
 impl Theme {
     /// CLI names in chooser order, matching configuration serialization.
-    pub const NAMES: &'static [&'static str] = &["vesper", "aurora", "ember", "matrix", "mono"];
+    pub const NAMES: &'static [&'static str] = &[
+        "vesper", "aurora", "ember", "matrix", "mono", "obsidian", "dawn", "ocean", "forest",
+        "rose", "solar", "arctic", "midnight",
+    ];
 
     /// Stable lowercase configuration name.
     pub fn name(self) -> &'static str {
@@ -109,6 +112,12 @@ impl Theme {
             reverse: focused && self == Self::Mono,
             ..Paint::default()
         };
+        if let Some(palette) = crate::palettes::curated(self) {
+            let (fg, bg) = palette.role(role);
+            paint.fg = Some(fg);
+            paint.bg = Some(bg);
+            return paint;
+        }
         if let Some(c) = self.colors() {
             paint.fg = Some(match role {
                 Panel | Raised | Body => c.foreground,

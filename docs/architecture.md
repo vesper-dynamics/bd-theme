@@ -1,6 +1,6 @@
 # Theme ownership
 
-Theme::ALL lists five identities. Vesper is the default. resolve(true) yields Mono. colors returns optional indexed foreground, background, selection, accent, highlight, muted and alert values. A renderer supplies typography and emphasis.
+Theme::ALL lists thirteen stable identities, including monochrome. Vesper is the default. resolve(true) yields Mono. colors returns optional indexed foreground, background, selection, accent, highlight, muted and alert values. A renderer supplies typography and emphasis.
 
 ## Invariant
 

@@ -2,7 +2,15 @@
 
 Provide stable visual roles independently of the renderer.
 
-Theme::ALL lists five identities. Vesper is the default. resolve(true) yields Mono. colors returns optional indexed foreground, background, selection, accent, highlight, muted and alert values. A renderer supplies typography and emphasis.
+Theme::ALL lists thirteen stable identities, including monochrome. Vesper is the default. resolve(true) yields Mono. colors returns optional indexed foreground, background, selection, accent, highlight, muted and alert values. A renderer supplies typography and emphasis.
+
+## Built-in palettes
+
+- **Dark:** Vesper, Aurora, Ember, Matrix, Obsidian, Ocean, Forest, Rose, Solar, Midnight.
+- **Light:** Dawn (warm ivory) and Arctic (cool white). The existing `Design::paper()` preset remains available.
+- **Mono:** terminal defaults and non-color emphasis.
+
+All eight added identities resolve the full semantic role set, including explicit raised surfaces and light-theme status inks. New palettes meet 4.5:1 nominal text contrast across every role. Use lowercase names in settings and `extends` in custom palette files.
 
 ## Try it
 

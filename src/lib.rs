@@ -4,6 +4,7 @@ mod color;
 mod design;
 #[cfg(feature = "files")]
 mod files;
+mod palettes;
 mod roles;
 pub use color::{Depth, Ink};
 pub use design::{Border, Design, State, Style};
@@ -25,15 +26,39 @@ pub enum Theme {
     Matrix,
     /// Terminal default colors.
     Mono,
+    /// Cool graphite and periwinkle.
+    Obsidian,
+    /// Warm ivory with plum accents.
+    Dawn,
+    /// Deep ocean blue and cyan.
+    Ocean,
+    /// Woodland green and warm cream.
+    Forest,
+    /// Dark rose and soft pink.
+    Rose,
+    /// Amber and ochre on dark charcoal.
+    Solar,
+    /// Frosted white and cool blue.
+    Arctic,
+    /// Midnight blue and pale indigo.
+    Midnight,
 }
 impl Theme {
     /// Stable display labels and values for the theme chooser.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 13] = [
         Self::Vesper,
         Self::Aurora,
         Self::Ember,
         Self::Matrix,
         Self::Mono,
+        Self::Obsidian,
+        Self::Dawn,
+        Self::Ocean,
+        Self::Forest,
+        Self::Rose,
+        Self::Solar,
+        Self::Arctic,
+        Self::Midnight,
     ];
 
     /// Honor an explicit request for monochrome without changing saved settings.
@@ -80,6 +105,12 @@ impl Theme {
                 });
             }
             Self::Mono => return None,
+            other => {
+                return match palettes::curated(other) {
+                    Some(p) => Some(p.colors),
+                    None => None,
+                };
+            }
         };
         Some(Colors {
             foreground: 253,

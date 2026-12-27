@@ -1,0 +1,215 @@
+//! Explicit, bounded shared appearance settings. Reads never create or rewrite
+//! files. Writers cooperate through a lock and atomically replace the JSON.
+use crate::Theme;
+use serde_json::{Map, Value};
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+const LIMIT: usize = 64 * 1024;
+static SEQUENCE: AtomicU64 = AtomicU64::new(1);
+
+/// A trusted application-owned settings location. No environment is mutated.
+#[derive(Clone, Debug)]
+pub struct ThemeStore {
+    path: PathBuf,
+}
+impl ThemeStore {
+    /// Use an absolute XDG configuration directory, or HOME/.config.
+    pub fn user() -> Option<Self> {
+        let root = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .or_else(|| {
+                std::env::var_os("HOME")
+                    .map(PathBuf::from)
+                    .filter(|p| p.is_absolute())
+                    .map(|p| p.join(".config"))
+            })?;
+        Some(Self::at(root.join("baby-dragon/settings.json")))
+    }
+    /// Construct from an explicit path (for a private app session or tests).
+    pub fn at(path: PathBuf) -> Self {
+        Self { path }
+    }
+    /// Shared settings location.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+    /// Read only a valid shared palette. Missing files/keys are not errors.
+    /// Unknown or monochrome values fail closed; monochrome is a local terminal override.
+    pub fn read(&self) -> io::Result<Option<Theme>> {
+        extract(&self.document()?)
+    }
+    fn document(&self) -> io::Result<Map<String, Value>> {
+        match fs::symlink_metadata(&self.path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Map::new()),
+            Err(e) => return Err(e),
+            Ok(m) if !m.is_file() || m.len() > LIMIT as u64 => {
+                return Err(invalid("Not a bounded regular settings file"));
+            }
+            Ok(_) => {}
+        }
+        let mut text = Vec::new();
+        File::open(&self.path)?
+            .take((LIMIT + 1) as u64)
+            .read_to_end(&mut text)?;
+        if text.len() > LIMIT {
+            return Err(invalid("Settings file exceeds limit"));
+        }
+        serde_json::from_slice::<Map<String, Value>>(&text)
+            .map_err(|_| invalid("Invalid settings object"))
+    }
+    /// Persist an explicitly selected shared color palette. Unknown fields are
+    /// retained. A contended lock or invalid existing document causes no write.
+    pub fn write(&self, theme: Theme) -> io::Result<()> {
+        if theme == Theme::Mono {
+            return Err(invalid("Monochrome is a local override"));
+        }
+        let parent = self
+            .path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .ok_or_else(|| invalid("Missing settings directory"))?;
+        fs::create_dir_all(parent)?;
+        let lock_path = parent.join("settings.lock");
+        match fs::symlink_metadata(&lock_path) {
+            Ok(meta) if !meta.is_file() => return Err(invalid("Invalid settings lock")),
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+        let mut opts = OpenOptions::new();
+        opts.read(true).write(true).create(true).truncate(false);
+        #[cfg(unix)]
+        opts.mode(0o600);
+        let lock = opts.open(lock_path)?;
+        lock.try_lock()
+            .map_err(|e| io::Error::other(e.to_string()))?;
+        let mut doc = self.document()?;
+        let before = extract(&doc)?;
+        let original = doc.clone();
+        if before == Some(theme) {
+            return Ok(());
+        }
+        doc.insert("theme".into(), Value::String(theme.name().into()));
+        let bytes = serde_json::to_vec_pretty(&doc).map_err(io::Error::other)?;
+        if bytes.len() + 1 > LIMIT {
+            return Err(invalid("Settings file exceeds limit"));
+        }
+        let temp = parent.join(format!(
+            ".settings-{}-{}.tmp",
+            std::process::id(),
+            SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        let mut opts = OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        opts.mode(0o600);
+        let mut output = opts.open(&temp)?;
+        let result = (|| {
+            output.write_all(&bytes)?;
+            output.write_all(b"\n")?;
+            output.sync_all()?;
+            drop(output);
+            if self.document()? != original {
+                return Err(invalid("Settings changed during write"));
+            }
+            fs::rename(&temp, &self.path)?;
+            // A successful rename is the committed result; directory sync is
+            // best effort for crash durability and must not replay the write.
+            if let Ok(directory) = File::open(parent) {
+                let _ = directory.sync_all();
+            }
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(&temp);
+        }
+        result
+    }
+}
+fn invalid(msg: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, msg)
+}
+fn extract(doc: &Map<String, Value>) -> io::Result<Option<Theme>> {
+    doc.get("theme")
+        .map(|v| {
+            v.as_str()
+                .and_then(|name| name.parse::<Theme>().ok())
+                .filter(|&theme| theme != Theme::Mono)
+                .ok_or_else(|| invalid("Invalid shared theme"))
+        })
+        .transpose()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    struct Temp(PathBuf);
+    impl Temp {
+        fn new() -> Self {
+            let p = std::env::temp_dir().join(format!(
+                "bd-theme-settings-{}-{}",
+                std::process::id(),
+                SEQUENCE.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir(&p).unwrap();
+            Self(p)
+        }
+    }
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    #[test]
+    fn reads_never_create_and_writes_preserve_other_settings() {
+        let dir = Temp::new();
+        let store = ThemeStore::at(dir.0.join("baby-dragon/settings.json"));
+        assert_eq!(store.read().unwrap(), None);
+        assert!(!store.path().exists());
+        store.write(Theme::Ocean).unwrap();
+        assert_eq!(store.read().unwrap(), Some(Theme::Ocean));
+        fs::write(
+            store.path(),
+            r#"{"font":"Noto Sans","unknown":{"future":true},"theme":"ocean"}"#,
+        )
+        .unwrap();
+        store.write(Theme::Arctic).unwrap();
+        let doc: Value = serde_json::from_slice(&fs::read(store.path()).unwrap()).unwrap();
+        assert_eq!(doc["font"], "Noto Sans");
+        assert_eq!(doc["unknown"]["future"], true);
+        assert_eq!(doc["theme"], "arctic");
+        assert!(store.write(Theme::Mono).is_err());
+    }
+    #[test]
+    fn invalid_and_locked_settings_are_never_overwritten() {
+        let dir = Temp::new();
+        let store = ThemeStore::at(dir.0.join("settings.json"));
+        fs::write(store.path(), "{broken").unwrap();
+        assert!(store.read().is_err());
+        assert!(store.write(Theme::Vesper).is_err());
+        assert_eq!(fs::read_to_string(store.path()).unwrap(), "{broken");
+        fs::write(store.path(), r#"{"theme":"vesper"}"#).unwrap();
+        let lock = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(dir.0.join("settings.lock"))
+            .unwrap_or_else(|_| {
+                OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .open(dir.0.join("settings.lock"))
+                    .unwrap()
+            });
+        lock.lock().unwrap();
+        assert!(store.write(Theme::Ocean).is_err());
+        assert_eq!(store.read().unwrap(), Some(Theme::Vesper));
+    }
+}

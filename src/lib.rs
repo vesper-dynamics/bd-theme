@@ -6,6 +6,8 @@ mod design;
 mod files;
 mod palettes;
 mod roles;
+#[cfg(feature = "settings")]
+pub mod settings;
 pub use color::{Depth, Ink};
 pub use design::{Border, Design, State, Style};
 pub use roles::{Paint, Role};

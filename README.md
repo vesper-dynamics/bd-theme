@@ -49,3 +49,13 @@ keyword = "#c7a8ff"
 [underline]
 diagnostic = true
 ```
+
+## Shared appearance setting
+
+Enable the optional `settings` feature for `settings::ThemeStore`. It reads
+`$XDG_CONFIG_HOME/baby-dragon/settings.json` (default:
+`~/.config/baby-dragon/settings.json`), a bounded JSON object with e.g.
+`{"theme":"ocean"}`. Only an explicit selection writes it. Writers cooperate
+through a nonblocking file lock, preserve unknown fields and atomically replace
+the file. Malformed, symlinked or contended settings are not overwritten.
+Mono remains a local override rather than a shared GUI palette.

@@ -46,6 +46,7 @@ toml_edit = { workspace = true, optional = true }
 
 [features]
 files = ["dep:serde_json", "dep:toml_edit"]
+settings = ["dep:serde_json"]
 
 [[example]]
 name = "palette"

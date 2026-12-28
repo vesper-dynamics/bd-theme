@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-labelledby="title">
+  <title id="title">bd-theme repository mark: semantic palette swatches</title>
+  <rect x="3" y="3" width="90" height="90" rx="20" fill="#171321" stroke="#342942" stroke-width="2"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="24" y="20" width="48" height="56" rx="8" stroke="#bd9bf4" stroke-width="4"/><rect x="31" y="28" width="16" height="17" rx="3" fill="#bd9bf4" stroke="none"/><rect x="50" y="28" width="16" height="17" rx="3" fill="#f4f0fc" stroke="none"/><rect x="31" y="49" width="16" height="17" rx="3" fill="#342942" stroke="#bd9bf4" stroke-width="2"/><path d="M54 56H63M54 63H61" stroke="#f4f0fc" stroke-width="3"/>
+  </g>
+</svg>

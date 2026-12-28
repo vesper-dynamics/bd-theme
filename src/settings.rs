@@ -14,6 +14,50 @@ use std::{
 const LIMIT: usize = 64 * 1024;
 static SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
+/// Validated UI typography scale, represented as an integer percent in settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FontScale(u16);
+impl FontScale {
+    /// Inclusive minimum scale.
+    pub const MIN: u16 = 80;
+    /// Inclusive maximum scale.
+    pub const MAX: u16 = 150;
+    /// Unscaled shared typography.
+    pub const DEFAULT: Self = Self(100);
+
+    /// Reject out-of-range values instead of silently clamping.
+    pub const fn new(percent: u16) -> Option<Self> {
+        if percent >= Self::MIN && percent <= Self::MAX {
+            Some(Self(percent))
+        } else {
+            None
+        }
+    }
+    /// Validated integer percentage.
+    pub const fn percent(self) -> u16 {
+        self.0
+    }
+    /// Fractional scale for layout/typography.
+    pub fn factor(self) -> f32 {
+        f32::from(self.0) / 100.
+    }
+}
+impl Default for FontScale {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+/// Independently optional appearance fields. An old palette-only document
+/// remains valid, and missing keys never imply a persisted reset.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Appearance {
+    /// Explicitly chosen shared palette, if one exists.
+    pub theme: Option<Theme>,
+    /// Explicitly chosen UI font scale, if one exists.
+    pub font_scale: Option<FontScale>,
+}
+
 /// A trusted application-owned settings location. No environment is mutated.
 #[derive(Clone, Debug)]
 pub struct ThemeStore {
@@ -46,6 +90,11 @@ impl ThemeStore {
     pub fn read(&self) -> io::Result<Option<Theme>> {
         extract(&self.document()?)
     }
+    /// Read both known appearance fields atomically from a bounded JSON object.
+    /// A malformed known field is an error; unknown fields are ignored.
+    pub fn read_appearance(&self) -> io::Result<Appearance> {
+        appearance(&self.document()?)
+    }
     fn document(&self) -> io::Result<Map<String, Value>> {
         match fs::symlink_metadata(&self.path) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Map::new()),
@@ -71,6 +120,29 @@ impl ThemeStore {
         if theme == Theme::Mono {
             return Err(invalid("Monochrome is a local override"));
         }
+        self.update(|doc, before| {
+            if before.theme == Some(theme) {
+                return false;
+            }
+            doc.insert("theme".into(), Value::String(theme.name().into()));
+            true
+        })
+    }
+    /// Persist only an explicitly selected UI font scale. Preserve the theme and
+    /// all other fields under the same lock and atomic replacement.
+    pub fn write_font_scale(&self, scale: FontScale) -> io::Result<()> {
+        self.update(|doc, before| {
+            if before.font_scale == Some(scale) {
+                return false;
+            }
+            doc.insert("ui_font_scale".into(), Value::from(scale.percent()));
+            true
+        })
+    }
+    fn update(
+        &self,
+        change: impl FnOnce(&mut Map<String, Value>, Appearance) -> bool,
+    ) -> io::Result<()> {
         let parent = self
             .path
             .parent()
@@ -91,12 +163,11 @@ impl ThemeStore {
         lock.try_lock()
             .map_err(|e| io::Error::other(e.to_string()))?;
         let mut doc = self.document()?;
-        let before = extract(&doc)?;
+        let before = appearance(&doc)?;
         let original = doc.clone();
-        if before == Some(theme) {
+        if !change(&mut doc, before) {
             return Ok(());
         }
-        doc.insert("theme".into(), Value::String(theme.name().into()));
         let bytes = serde_json::to_vec_pretty(&doc).map_err(io::Error::other)?;
         if bytes.len() + 1 > LIMIT {
             return Err(invalid("Settings file exceeds limit"));
@@ -147,6 +218,21 @@ fn extract(doc: &Map<String, Value>) -> io::Result<Option<Theme>> {
         .transpose()
 }
 
+fn appearance(doc: &Map<String, Value>) -> io::Result<Appearance> {
+    let theme = extract(doc)?;
+    let font_scale = doc
+        .get("ui_font_scale")
+        .map(|value| {
+            value
+                .as_u64()
+                .and_then(|percent| u16::try_from(percent).ok())
+                .and_then(FontScale::new)
+                .ok_or_else(|| invalid("Invalid shared UI font scale"))
+        })
+        .transpose()?;
+    Ok(Appearance { theme, font_scale })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -187,6 +273,46 @@ mod tests {
         assert_eq!(doc["theme"], "arctic");
         assert!(store.write(Theme::Mono).is_err());
     }
+    #[test]
+    fn independent_appearance_fields_preserve_legacy_and_unknown_data() {
+        let dir = Temp::new();
+        let store = ThemeStore::at(dir.0.join("settings.json"));
+        assert_eq!(store.read_appearance().unwrap(), Appearance::default());
+        assert!(!store.path().exists());
+        fs::write(
+            store.path(),
+            r#"{"theme":"ocean","future":{"font":"Noto Sans"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            store.read_appearance().unwrap(),
+            Appearance {
+                theme: Some(Theme::Ocean),
+                font_scale: None
+            }
+        );
+        let scale = FontScale::new(125).unwrap();
+        store.write_font_scale(scale).unwrap();
+        assert_eq!(store.read().unwrap(), Some(Theme::Ocean));
+        assert_eq!(store.read_appearance().unwrap().font_scale, Some(scale));
+        store.write(Theme::Rose).unwrap();
+        let doc: Value = serde_json::from_slice(&fs::read(store.path()).unwrap()).unwrap();
+        assert_eq!(doc["ui_font_scale"], 125);
+        assert_eq!(doc["theme"], "rose");
+        assert_eq!(doc["future"]["font"], "Noto Sans");
+        assert_eq!(FontScale::DEFAULT.factor(), 1.0);
+        assert!(FontScale::new(79).is_none());
+        assert!(FontScale::new(151).is_none());
+        for invalid in ["0", "151", "1.25", "null", "\"125\""] {
+            let body = format!(r#"{{"theme":"rose","ui_font_scale":{invalid}}}"#);
+            fs::write(store.path(), &body).unwrap();
+            assert!(store.read_appearance().is_err());
+            assert!(store.write_font_scale(scale).is_err());
+            assert!(store.write(Theme::Ocean).is_err());
+            assert_eq!(fs::read_to_string(store.path()).unwrap(), body);
+        }
+    }
+
     #[test]
     fn invalid_and_locked_settings_are_never_overwritten() {
         let dir = Temp::new();

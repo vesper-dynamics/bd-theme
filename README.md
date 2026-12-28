@@ -59,7 +59,11 @@ diagnostic = true
 Enable the optional `settings` feature for `settings::ThemeStore`. It reads
 `$XDG_CONFIG_HOME/baby-dragon/settings.json` (default:
 `~/.config/baby-dragon/settings.json`), a bounded JSON object with e.g.
-`{"theme":"ocean"}`. Only an explicit selection writes it. Writers cooperate
+`{"theme":"ocean","ui_font_scale":125}`. The optional integer percentage
+`ui_font_scale` is validated from 80–150 and defaults to 100 in consuming
+GUIs; old palette-only files remain valid. `read_appearance` reads both known
+fields, and `write_font_scale` atomically updates only scale. Only an explicit
+selection writes it. Writers cooperate
 through a nonblocking file lock, preserve unknown fields and atomically replace
 the file. Malformed, symlinked or contended settings are not overwritten.
 Mono remains a local override rather than a shared GUI palette.

@@ -29,6 +29,7 @@ readme = "README.md"
 categories = ["command-line-interface"]
 keywords = ["theme", "color", "terminal"]
 name = "bd-theme"
+repository = "https://github.com/vesper-dynamics/bd-theme"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

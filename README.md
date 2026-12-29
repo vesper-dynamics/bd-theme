@@ -67,3 +67,23 @@ selection writes it. Writers cooperate
 through a nonblocking file lock, preserve unknown fields and atomically replace
 the file. Malformed, symlinked or contended settings are not overwritten.
 Mono remains a local override rather than a shared GUI palette.
+
+The optional `wallpaper` preference is separate from palette and typography:
+absent means no configured background, null explicitly requests the built-in
+default, and an image object records the absolute UTF-8 local path, device,
+inode, encoded byte size, nanosecond mtime/ctime, and decoder-reported width
+and height. The store does not decode an image or change a host wallpaper.
+`WallpaperCandidate::read` verifies one explicitly selected regular file;
+GUI callers validate supported PNG/JPEG/WebP decoder dimensions and pixels.
+`WallpaperFile::read_verified` refuses changed identity before reading;
+`verify_identity` supports cheap checked watches without loading bytes.
+The Linux x86-64 file boundary uses nonblocking/no-follow opening and
+rechecks file descriptor and path identity, with 32 MiB encoded, 8192 px
+edge and 32 Mi-pixel limits. This is an optimistic same-user identity check,
+not a sandbox guarantee against adversarial concurrent parent-path replacement.
+
+`ThemeStore::write_wallpaper` compares the previously reviewed preference
+under the same atomic settings lock, revalidates the selected file, and
+changes only that field. Other targets can still read/write palette and
+typography; wallpaper file inspection fails closed where the checked Linux
+ABI open flags are unavailable.

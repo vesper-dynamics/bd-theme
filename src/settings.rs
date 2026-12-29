@@ -1,5 +1,11 @@
 //! Explicit, bounded shared appearance settings. Reads never create or rewrite
 //! files. Writers cooperate through a lock and atomically replace the JSON.
+mod wallpaper;
+pub use wallpaper::{
+    MAX_WALLPAPER_BYTES, MAX_WALLPAPER_DIMENSION, MAX_WALLPAPER_PIXELS, Wallpaper,
+    WallpaperCandidate, WallpaperFile,
+};
+
 use crate::Theme;
 use serde_json::{Map, Value};
 #[cfg(unix)]
@@ -95,6 +101,34 @@ impl ThemeStore {
     pub fn read_appearance(&self) -> io::Result<Appearance> {
         appearance(&self.document()?)
     }
+    /// Read only the configured background preference; absent is not reset.
+    /// This validates metadata in the settings object without opening the image.
+    pub fn read_wallpaper(&self) -> io::Result<Option<Wallpaper>> {
+        wallpaper(&self.document()?)
+    }
+    /// Persist only the explicitly reviewed wallpaper. Reject a stale previously
+    /// observed preference or changed image under the existing settings lock.
+    /// Independent palette/font-scale/unknown fields are preserved.
+    pub fn write_wallpaper(
+        &self,
+        expected: Option<&Wallpaper>,
+        choice: &Wallpaper,
+    ) -> io::Result<()> {
+        self.update(|doc, _| {
+            let before = wallpaper(doc)?;
+            if before.as_ref() != expected {
+                return Err(invalid("Wallpaper preference changed; review again"));
+            }
+            if let Wallpaper::Image(file) = choice {
+                let _ = file.read_verified()?;
+            }
+            if before.as_ref() == Some(choice) {
+                return Ok(false);
+            }
+            doc.insert("wallpaper".into(), wallpaper::encode(choice)?);
+            Ok(true)
+        })
+    }
     fn document(&self) -> io::Result<Map<String, Value>> {
         match fs::symlink_metadata(&self.path) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Map::new()),
@@ -122,10 +156,10 @@ impl ThemeStore {
         }
         self.update(|doc, before| {
             if before.theme == Some(theme) {
-                return false;
+                return Ok(false);
             }
             doc.insert("theme".into(), Value::String(theme.name().into()));
-            true
+            Ok(true)
         })
     }
     /// Persist only an explicitly selected UI font scale. Preserve the theme and
@@ -133,15 +167,15 @@ impl ThemeStore {
     pub fn write_font_scale(&self, scale: FontScale) -> io::Result<()> {
         self.update(|doc, before| {
             if before.font_scale == Some(scale) {
-                return false;
+                return Ok(false);
             }
             doc.insert("ui_font_scale".into(), Value::from(scale.percent()));
-            true
+            Ok(true)
         })
     }
     fn update(
         &self,
-        change: impl FnOnce(&mut Map<String, Value>, Appearance) -> bool,
+        change: impl FnOnce(&mut Map<String, Value>, Appearance) -> io::Result<bool>,
     ) -> io::Result<()> {
         let parent = self
             .path
@@ -165,7 +199,7 @@ impl ThemeStore {
         let mut doc = self.document()?;
         let before = appearance(&doc)?;
         let original = doc.clone();
-        if !change(&mut doc, before) {
+        if !change(&mut doc, before)? {
             return Ok(());
         }
         let bytes = serde_json::to_vec_pretty(&doc).map_err(io::Error::other)?;
@@ -218,6 +252,9 @@ fn extract(doc: &Map<String, Value>) -> io::Result<Option<Theme>> {
         .transpose()
 }
 
+fn wallpaper(doc: &Map<String, Value>) -> io::Result<Option<Wallpaper>> {
+    doc.get("wallpaper").map(wallpaper::parse).transpose()
+}
 fn appearance(doc: &Map<String, Value>) -> io::Result<Appearance> {
     let theme = extract(doc)?;
     let font_scale = doc
@@ -311,6 +348,49 @@ mod tests {
             assert!(store.write(Theme::Ocean).is_err());
             assert_eq!(fs::read_to_string(store.path()).unwrap(), body);
         }
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[test]
+    fn reviewed_wallpaper_merges_only_its_field_and_refuses_stale_identity() {
+        let dir = Temp::new();
+        let store = ThemeStore::at(dir.0.join("settings.json"));
+        let path = dir.0.join("wall.png");
+        fs::write(&path, b"\x89PNG\r\n\x1a\nfixture").unwrap();
+        let (candidate, _) = WallpaperCandidate::read(&path).unwrap();
+        let selection = Wallpaper::Image(candidate.with_dimensions(640, 360).unwrap());
+        assert_eq!(store.read_wallpaper().unwrap(), None);
+        assert!(!store.path().exists());
+        fs::write(
+            store.path(),
+            r#"{"theme":"ocean","ui_font_scale":125,"future":true}"#,
+        )
+        .unwrap();
+        store.write_wallpaper(None, &selection).unwrap();
+        assert_eq!(store.read_wallpaper().unwrap(), Some(selection.clone()));
+        let body = fs::read_to_string(store.path()).unwrap();
+        assert!(store.write_wallpaper(None, &Wallpaper::Default).is_err());
+        assert_eq!(fs::read_to_string(store.path()).unwrap(), body);
+        fs::write(&path, b"\x89PNG\r\n\x1a\nchanged!").unwrap();
+        assert!(store.write_wallpaper(Some(&selection), &selection).is_err());
+        assert_eq!(fs::read_to_string(store.path()).unwrap(), body);
+        // An explicit default reset remains possible even if the old image is gone.
+        store
+            .write_wallpaper(Some(&selection), &Wallpaper::Default)
+            .unwrap();
+        assert_eq!(store.read_wallpaper().unwrap(), Some(Wallpaper::Default));
+        assert_eq!(
+            store.read_appearance().unwrap(),
+            Appearance {
+                theme: Some(Theme::Ocean),
+                font_scale: FontScale::new(125)
+            }
+        );
+        let doc: Value = serde_json::from_slice(&fs::read(store.path()).unwrap()).unwrap();
+        assert_eq!(doc["future"], true);
+        assert!(doc["wallpaper"].is_null());
+        store.write(Theme::Forest).unwrap();
+        assert_eq!(store.read_wallpaper().unwrap(), Some(Wallpaper::Default));
     }
 
     #[test]

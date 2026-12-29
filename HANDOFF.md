@@ -11,3 +11,13 @@ Read [src/lib.rs](src/lib.rs) for the current contract. Use `./scripts/check` fo
 Check [roles.rs](src/roles.rs) for portable styles. Compare the same role in Weft panels and bdprocess with and without `NO_COLOR`.
 
 **Next investigation.** Check light and dark palette contrast on physical terminals with remapped palettes and in monochrome.
+
+Wallpaper preference added independently of the existing palette/font scale
+schema. Explicit reset is JSON null; selected image records path and exact
+metadata identity plus reviewed dimensions. Bounded no-follow/nonblocking
+Linux x86-64 reads and cheap verification reject stale/replaced files before
+loading bytes. Atomic write compares the reviewed saved wallpaper and keeps
+other fields unchanged. Strict check passes 14 tests including same-size,
+same-mtime nanosecond ctime replacement refusal, special files/dimension
+limits and stale setting preservation. Actual decoder checks live in GUI
+consumers; no host wallpaper or user files tested.

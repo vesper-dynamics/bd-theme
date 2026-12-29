@@ -193,18 +193,43 @@ fn verify_path(path: &Path, expected: &Stamp) -> io::Result<()> {
     Ok(())
 }
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn read_path(path: &Path, expected: Option<&Stamp>) -> io::Result<(Stamp, Vec<u8>)> {
+fn read_bounded(path: &Path, expected: Option<&Stamp>, limit: u64) -> io::Result<(Stamp, Vec<u8>)> {
     let (mut file, before) = checked_open(path, expected)?;
+    if before.size > limit {
+        return Err(invalid("File exceeds review limit"));
+    }
     let mut bytes = Vec::new();
-    (&mut file)
-        .take(MAX_WALLPAPER_BYTES + 1)
-        .read_to_end(&mut bytes)?;
+    (&mut file).take(limit + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 != before.size
         || stamp(&file.metadata()?)? != before
         || stamp(&fs::symlink_metadata(path)?)? != before
     {
         return Err(invalid("Wallpaper changed while reading"));
     }
+    Ok((before, bytes))
+}
+/// Read a bounded, regular local bundle manifest safely. The final path must
+/// be an existing non-symlink appearance.json and its content is not executed.
+pub fn read_bundle_manifest(path: &Path) -> io::Result<Vec<u8>> {
+    valid_path(path)?;
+    if path.file_name().and_then(|s| s.to_str()) != Some("appearance.json") {
+        return Err(invalid("Expected appearance.json"));
+    }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        read_bounded(path, None, 16 * 1024).map(|(_, bytes)| bytes)
+    }
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "Bundle reading requires Linux x86-64",
+        ))
+    }
+}
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn read_path(path: &Path, expected: Option<&Stamp>) -> io::Result<(Stamp, Vec<u8>)> {
+    let (before, bytes) = read_bounded(path, expected, MAX_WALLPAPER_BYTES)?;
     if !bytes.starts_with(b"\x89PNG\r\n\x1a\n")
         && !bytes.starts_with(b"\xff\xd8\xff")
         && !(bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"))

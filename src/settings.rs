@@ -3,7 +3,7 @@
 mod wallpaper;
 pub use wallpaper::{
     MAX_WALLPAPER_BYTES, MAX_WALLPAPER_DIMENSION, MAX_WALLPAPER_PIXELS, Wallpaper,
-    WallpaperCandidate, WallpaperFile,
+    WallpaperCandidate, WallpaperFile, read_bundle_manifest,
 };
 
 use crate::Theme;
@@ -64,6 +64,17 @@ pub struct Appearance {
     pub font_scale: Option<FontScale>,
 }
 
+/// Atomic snapshot of bundle-controlled settings.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AppearanceSnapshot {
+    /// Palette and typography values, including absence.
+    pub appearance: Appearance,
+    /// Wallpaper preference, including absence.
+    pub wallpaper: Option<Wallpaper>,
+    /// Explicit XDG icon theme ID (otherwise hicolor).
+    pub icon_theme: Option<String>,
+}
+
 /// A trusted application-owned settings location. No environment is mutated.
 #[derive(Clone, Debug)]
 pub struct ThemeStore {
@@ -100,6 +111,54 @@ impl ThemeStore {
     /// A malformed known field is an error; unknown fields are ignored.
     pub fn read_appearance(&self) -> io::Result<Appearance> {
         appearance(&self.document()?)
+    }
+    /// Read all bundle-controlled settings from a single bounded JSON document.
+    pub fn read_snapshot(&self) -> io::Result<AppearanceSnapshot> {
+        let doc = self.document()?;
+        Ok(AppearanceSnapshot {
+            appearance: appearance(&doc)?,
+            wallpaper: wallpaper(&doc)?,
+            icon_theme: icon_theme(&doc)?,
+        })
+    }
+    /// Apply one reviewed complete appearance atomically, preserving unknown fields.
+    /// An absent setting is never silently reset; the complete choice is explicit.
+    pub fn write_bundle(
+        &self,
+        expected: &AppearanceSnapshot,
+        theme: Theme,
+        font: FontScale,
+        choice: &Wallpaper,
+        icons: &str,
+    ) -> io::Result<()> {
+        if !valid_icon_theme(icons) {
+            return Err(invalid("Invalid icon theme ID"));
+        }
+        if theme == Theme::Mono {
+            return Err(invalid("Monochrome is a local override"));
+        }
+        self.update(|doc, before| {
+            let current = AppearanceSnapshot {
+                appearance: before,
+                wallpaper: wallpaper(doc)?,
+                icon_theme: icon_theme(doc)?,
+            };
+            if &current != expected {
+                return Err(invalid("Appearance changed; review the bundle again"));
+            }
+            if let Wallpaper::Image(file) = choice {
+                let _ = file.read_verified()?;
+            }
+            doc.insert("theme".into(), Value::String(theme.name().into()));
+            doc.insert("ui_font_scale".into(), Value::from(font.percent()));
+            doc.insert("wallpaper".into(), wallpaper::encode(choice)?);
+            doc.insert("icon_theme".into(), Value::String(icons.into()));
+            Ok(true)
+        })
+    }
+    /// Read the selected XDG icon theme ID. Missing means hicolor.
+    pub fn read_icon_theme(&self) -> io::Result<Option<String>> {
+        icon_theme(&self.document()?)
     }
     /// Read only the configured background preference; absent is not reset.
     /// This validates metadata in the settings object without opening the image.
@@ -237,6 +296,25 @@ impl ThemeStore {
         }
         result
     }
+}
+/// Validated freedesktop icon theme identifier, never a path.
+pub fn valid_icon_theme(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && name.as_bytes()[0].is_ascii_alphanumeric()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+fn icon_theme(doc: &Map<String, Value>) -> io::Result<Option<String>> {
+    doc.get("icon_theme")
+        .map(|v| {
+            v.as_str()
+                .filter(|s| valid_icon_theme(s))
+                .map(str::to_owned)
+                .ok_or_else(|| invalid("Invalid icon theme ID"))
+        })
+        .transpose()
 }
 fn invalid(msg: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg)

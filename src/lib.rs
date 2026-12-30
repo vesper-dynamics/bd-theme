@@ -44,10 +44,14 @@ pub enum Theme {
     Arctic,
     /// Midnight blue and pale indigo.
     Midnight,
+    /// Neutral Material-inspired dark palette.
+    Dark,
+    /// Neutral Material-inspired light palette.
+    Light,
 }
 impl Theme {
     /// Stable display labels and values for the theme chooser.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 15] = [
         Self::Vesper,
         Self::Aurora,
         Self::Ember,
@@ -61,6 +65,8 @@ impl Theme {
         Self::Solar,
         Self::Arctic,
         Self::Midnight,
+        Self::Dark,
+        Self::Light,
     ];
 
     /// Honor an explicit request for monochrome without changing saved settings.

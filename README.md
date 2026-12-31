@@ -6,7 +6,7 @@ Provide stable visual roles independently of the renderer.
 
 [Build & run](#try-it) · [Checks](scripts/check) · [Development checkpoint](HANDOFF.md) · [Baby Dragon](https://github.com/vesper-dynamics/baby-dragon)
 
-Theme::ALL lists thirteen stable identities, including monochrome. Vesper is the default. resolve(true) yields Mono. colors returns optional indexed foreground, background, selection, accent, highlight, muted and alert values. A renderer supplies typography and emphasis.
+Theme::ALL lists sixteen stable identities, including monochrome. Vesper remains the independent terminal default; Theme::PRODUCT_DEFAULT is Dragon for the desktop. Existing lowercase identities are unchanged. resolve(true) yields Mono. colors returns optional indexed foreground, background, selection, accent, highlight, muted and alert values. A renderer supplies typography and emphasis.
 
 ## Built-in palettes
 

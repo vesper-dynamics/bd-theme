@@ -86,7 +86,7 @@ impl Theme {
     /// CLI names in chooser order, matching configuration serialization.
     pub const NAMES: &'static [&'static str] = &[
         "vesper", "aurora", "ember", "matrix", "mono", "obsidian", "dawn", "ocean", "forest",
-        "rose", "solar", "arctic", "midnight", "dark", "light",
+        "rose", "solar", "arctic", "midnight", "dark", "light", "dragon",
     ];
 
     /// Stable lowercase configuration name.

@@ -21,3 +21,14 @@ other fields unchanged. Strict check passes 14 tests including same-size,
 same-mtime nanosecond ctime replacement refusal, special files/dimension
 limits and stale setting preservation. Actual decoder checks live in GUI
 consumers; no host wallpaper or user files tested.
+
+## 2026-12-31 · Baby Dragon built-in product appearance
+
+Added a separate stable `dragon` identity and `Theme::PRODUCT_DEFAULT`. Existing
+saved identities (including Dark, Light and Vesper) and the independent
+terminal default remain intact. The user-approved original 3840×2160 PNG
+lives in `assets/wallpapers/baby-dragon-4k.png` and is exposed with exact
+dimensions as a settings-feature constant. The shell can reference those
+bytes without a runtime path, extra package, or mutable user settings file.
+Strict palette contrast, stable-ID roundtrip, and PNG header/dimension/size
+tests pass.

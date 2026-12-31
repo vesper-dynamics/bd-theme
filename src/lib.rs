@@ -48,10 +48,24 @@ pub enum Theme {
     Dark,
     /// Neutral Material-inspired light palette.
     Light,
+    /// Black and blood-red Baby Dragon identity.
+    Dragon,
 }
+/// The exact user-approved 4K default wallpaper. Only consumers that use it
+/// embed the image; terminal-only consumers need not enable settings.
+#[cfg(feature = "settings")]
+pub const DEFAULT_WALLPAPER_PNG: &[u8] = include_bytes!("../assets/wallpapers/baby-dragon-4k.png");
+/// Exact native dimensions of the built-in image.
+#[cfg(feature = "settings")]
+pub const DEFAULT_WALLPAPER_DIMENSIONS: (u32, u32) = (3840, 2160);
+
 impl Theme {
+    /// Product appearance for a Baby Dragon desktop session with no saved choice.
+    /// Independent terminal programs retain their historical Vesper default.
+    pub const PRODUCT_DEFAULT: Self = Self::Dragon;
+
     /// Stable display labels and values for the theme chooser.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Vesper,
         Self::Aurora,
         Self::Ember,
@@ -67,6 +81,7 @@ impl Theme {
         Self::Midnight,
         Self::Dark,
         Self::Light,
+        Self::Dragon,
     ];
 
     /// Honor an explicit request for monochrome without changing saved settings.
@@ -143,4 +158,25 @@ fn monochrome_is_a_temporary_override() {
         }
     }
     assert_eq!(Theme::default(), Theme::Vesper);
+}
+
+#[cfg(all(test, feature = "settings"))]
+#[test]
+fn built_in_wallpaper_has_its_declared_native_dimensions() {
+    assert_eq!(&DEFAULT_WALLPAPER_PNG[..8], b"\x89PNG\r\n\x1a\n");
+    assert_eq!(&DEFAULT_WALLPAPER_PNG[12..16], b"IHDR");
+    let width = u32::from_be_bytes([
+        DEFAULT_WALLPAPER_PNG[16],
+        DEFAULT_WALLPAPER_PNG[17],
+        DEFAULT_WALLPAPER_PNG[18],
+        DEFAULT_WALLPAPER_PNG[19],
+    ]);
+    let height = u32::from_be_bytes([
+        DEFAULT_WALLPAPER_PNG[20],
+        DEFAULT_WALLPAPER_PNG[21],
+        DEFAULT_WALLPAPER_PNG[22],
+        DEFAULT_WALLPAPER_PNG[23],
+    ]);
+    assert_eq!((width, height), DEFAULT_WALLPAPER_DIMENSIONS);
+    assert!(DEFAULT_WALLPAPER_PNG.len() as u64 <= settings::MAX_WALLPAPER_BYTES);
 }

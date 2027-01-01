@@ -52,12 +52,32 @@ pub enum Theme {
     Dragon,
 }
 /// The exact user-approved 4K default wallpaper. Only consumers that use it
-/// embed the image; terminal-only consumers need not enable settings.
-#[cfg(feature = "settings")]
+/// embed the image; terminal-only consumers need not enable wallpaper.
+#[cfg(feature = "wallpaper")]
 pub const DEFAULT_WALLPAPER_PNG: &[u8] = include_bytes!("../assets/wallpapers/baby-dragon-4k.png");
 /// Exact native dimensions of the built-in image.
-#[cfg(feature = "settings")]
+#[cfg(feature = "wallpaper")]
 pub const DEFAULT_WALLPAPER_DIMENSIONS: (u32, u32) = (3840, 2160);
+
+/// Returns `true` when the `NO_COLOR` environment variable is present.
+pub fn no_color() -> bool {
+    std::env::var_os("NO_COLOR").is_some()
+}
+
+static ANSI_FG_CUES: std::sync::LazyLock<[[String; Role::ALL.len()]; Theme::ALL.len()]> =
+    std::sync::LazyLock::new(|| {
+        Theme::ALL.map(|theme| {
+            Role::ALL.map(|role| {
+                let paint = theme.paint(role);
+                let Some(fg) = paint.fg else {
+                    return String::new();
+                };
+                let bold = if paint.bold { "1;" } else { "" };
+                let underline = if paint.underline { "4;" } else { "" };
+                format!("\x1b[{bold}{underline}38;5;{fg}m")
+            })
+        })
+    });
 
 impl Theme {
     /// Product appearance for a Baby Dragon desktop session with no saved choice.
@@ -87,6 +107,13 @@ impl Theme {
     /// Honor an explicit request for monochrome without changing saved settings.
     pub const fn resolve(self, monochrome: bool) -> Self {
         if monochrome { Self::Mono } else { self }
+    }
+
+    /// Cached ANSI SGR foreground cue for `role` under this theme, preserving
+    /// the terminal's background. Returns an empty string for `Theme::Mono` or
+    /// default ink.
+    pub fn ansi_fg(self, role: Role) -> &'static str {
+        &ANSI_FG_CUES[self as usize][role as usize]
     }
 }
 
@@ -158,9 +185,19 @@ fn monochrome_is_a_temporary_override() {
         }
     }
     assert_eq!(Theme::default(), Theme::Vesper);
+    for theme in Theme::ALL {
+        for role in Role::ALL {
+            let cue = theme.ansi_fg(role);
+            if let Some(fg) = theme.paint(role).fg {
+                assert!(cue.ends_with(&format!("38;5;{fg}m")));
+            } else {
+                assert!(cue.is_empty());
+            }
+        }
+    }
 }
 
-#[cfg(all(test, feature = "settings"))]
+#[cfg(all(test, feature = "wallpaper"))]
 #[test]
 fn built_in_wallpaper_has_its_declared_native_dimensions() {
     assert_eq!(&DEFAULT_WALLPAPER_PNG[..8], b"\x89PNG\r\n\x1a\n");

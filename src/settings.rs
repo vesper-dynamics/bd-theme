@@ -75,6 +75,41 @@ pub struct AppearanceSnapshot {
     pub icon_theme: Option<String>,
 }
 
+/// Resolve the effective terminal theme from an optional explicit override
+/// (for example `--theme NAME`), the user's saved shared appearance in
+/// `ThemeStore::user()`, and `Theme::PRODUCT_DEFAULT` (`Dragon`).
+///
+/// When `monochrome` is `true` (for example under `NO_COLOR`), returns
+/// `Theme::Mono` without mutating saved settings. Missing or unreadable
+/// settings files never create a file and cleanly fall back to
+/// `Theme::PRODUCT_DEFAULT`.
+pub fn resolve_user_theme(explicit: Option<Theme>, monochrome: bool) -> Theme {
+    let store = if explicit.is_none() && !monochrome {
+        ThemeStore::user()
+    } else {
+        None
+    };
+    resolve_user_theme_from(store.as_ref(), explicit, monochrome)
+}
+
+/// Resolve the effective theme against a specific [`ThemeStore`] (for isolated
+/// sessions and tests).
+pub fn resolve_user_theme_from(
+    store: Option<&ThemeStore>,
+    explicit: Option<Theme>,
+    monochrome: bool,
+) -> Theme {
+    if monochrome {
+        return Theme::Mono;
+    }
+    if let Some(theme) = explicit {
+        return theme;
+    }
+    store
+        .and_then(|s| s.read().ok().flatten())
+        .unwrap_or(Theme::PRODUCT_DEFAULT)
+}
+
 /// A trusted application-owned settings location. No environment is mutated.
 #[derive(Clone, Debug)]
 pub struct ThemeStore {

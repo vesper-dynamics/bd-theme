@@ -145,3 +145,35 @@ fn invalid_and_locked_settings_are_never_overwritten() {
     assert!(store.write(Theme::Ocean).is_err());
     assert_eq!(store.read().unwrap(), Some(Theme::Vesper));
 }
+
+#[test]
+fn resolve_user_theme_follows_monochrome_explicit_saved_then_dragon() {
+    let dir = Temp::new();
+    let store = ThemeStore::at(dir.0.join("settings.json"));
+    assert_eq!(
+        resolve_user_theme_from(Some(&store), None, false),
+        Theme::PRODUCT_DEFAULT
+    );
+    assert!(!store.path().exists());
+    assert_eq!(
+        resolve_user_theme_from(Some(&store), Some(Theme::Ocean), false),
+        Theme::Ocean
+    );
+    assert_eq!(
+        resolve_user_theme_from(Some(&store), Some(Theme::Ocean), true),
+        Theme::Mono
+    );
+    store.write(Theme::Forest).unwrap();
+    assert_eq!(
+        resolve_user_theme_from(Some(&store), None, false),
+        Theme::Forest
+    );
+    assert_eq!(
+        resolve_user_theme_from(Some(&store), Some(Theme::Aurora), false),
+        Theme::Aurora
+    );
+    assert_eq!(
+        resolve_user_theme_from(Some(&store), None, true),
+        Theme::Mono
+    );
+}

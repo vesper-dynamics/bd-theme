@@ -1,10 +1,8 @@
 //! Bounded local wallpaper identity. Image decoders belong to GUI consumers;
 //! this dependency-light boundary rejects special files and stale path identity.
+use super::SettingsError;
 use serde_json::{Value, json};
-use std::{
-    io,
-    path::{Component, Path, PathBuf},
-};
+use std::path::{Component, Path, PathBuf};
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use std::{fs, io::Read};
@@ -55,7 +53,7 @@ pub struct WallpaperCandidate {
 impl WallpaperCandidate {
     /// Read only one explicit absolute wallpaper path, capture exact identity
     /// and return bounded bytes for the caller's image decoder.
-    pub fn read(path: &Path) -> io::Result<(Self, Vec<u8>)> {
+    pub fn read(path: &Path) -> Result<(Self, Vec<u8>), SettingsError> {
         valid_path(path)?;
         let (stamp, bytes) = read_path(path, None)?;
         Ok((
@@ -68,7 +66,7 @@ impl WallpaperCandidate {
     }
     /// Attach dimensions obtained by the caller's decoder; reject oversized
     /// images. GUI consumers must verify format and dimensions when decoding.
-    pub fn with_dimensions(self, width: u32, height: u32) -> io::Result<WallpaperFile> {
+    pub fn with_dimensions(self, width: u32, height: u32) -> Result<WallpaperFile, SettingsError> {
         dimensions(width, height)?;
         Ok(WallpaperFile {
             path: self.path,
@@ -97,57 +95,58 @@ impl WallpaperFile {
     }
     /// Cheaply verify the same checked file descriptor and pathname identity
     /// without reading image bytes, suitable for a low-frequency desktop watch.
-    pub fn verify_identity(&self) -> io::Result<()> {
+    pub fn verify_identity(&self) -> Result<(), SettingsError> {
         valid_path(&self.path)?;
         dimensions(self.width, self.height)?;
         verify_path(&self.path, &self.stamp)
     }
     /// Return bounded bytes only if the file's identity still matches.
     /// The caller must decode only supported formats and check actual dimensions.
-    pub fn read_verified(&self) -> io::Result<Vec<u8>> {
+    pub fn read_verified(&self) -> Result<Vec<u8>, SettingsError> {
         valid_path(&self.path)?;
         dimensions(self.width, self.height)?;
         let (stamp, bytes) = read_path(&self.path, Some(&self.stamp))?;
         if stamp != self.stamp {
-            return Err(invalid(
+            return Err(SettingsError::Conflict(
                 "Wallpaper file changed; select and review it again",
             ));
         }
         Ok(bytes)
     }
 }
-fn invalid(s: &'static str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, s)
-}
-fn valid_path(path: &Path) -> io::Result<()> {
+fn valid_path(path: &Path) -> Result<(), SettingsError> {
     let text = path
         .to_str()
-        .ok_or_else(|| invalid("Wallpaper path must be UTF-8"))?;
+        .ok_or(SettingsError::Invalid("Wallpaper path must be UTF-8"))?;
     if !path.is_absolute()
         || text.len() > 4096
         || text.chars().any(char::is_control)
         || path.components().any(|c| c == Component::ParentDir)
     {
-        return Err(invalid("Wallpaper requires an absolute regular file path"));
+        return Err(SettingsError::Invalid(
+            "Wallpaper requires an absolute regular file path",
+        ));
     }
     Ok(())
 }
-fn dimensions(width: u32, height: u32) -> io::Result<()> {
+fn dimensions(width: u32, height: u32) -> Result<(), SettingsError> {
     if width == 0
         || height == 0
         || width > MAX_WALLPAPER_DIMENSION
         || height > MAX_WALLPAPER_DIMENSION
         || u64::from(width) * u64::from(height) > MAX_WALLPAPER_PIXELS
     {
-        return Err(invalid("Wallpaper exceeds decoded dimension limits"));
+        return Err(SettingsError::Invalid(
+            "Wallpaper exceeds decoded dimension limits",
+        ));
     }
     Ok(())
 }
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn stamp(meta: &fs::Metadata) -> io::Result<Stamp> {
+fn stamp(meta: &fs::Metadata) -> Result<Stamp, SettingsError> {
     use std::os::unix::fs::MetadataExt;
     if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_WALLPAPER_BYTES {
-        return Err(invalid(
+        return Err(SettingsError::Invalid(
             "Wallpaper must be a bounded, non-empty regular file",
         ));
     }
@@ -165,13 +164,13 @@ fn stamp(meta: &fs::Metadata) -> io::Result<Stamp> {
 // shared-theme consumer's lockfile. Non-Linux/non-target architectures fail
 // closed for wallpaper inspection, while palette/scale remain portable.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn checked_open(path: &Path, expected: Option<&Stamp>) -> io::Result<(fs::File, Stamp)> {
+fn checked_open(path: &Path, expected: Option<&Stamp>) -> Result<(fs::File, Stamp), SettingsError> {
     use std::os::unix::fs::OpenOptionsExt;
     const O_NONBLOCK: i32 = 0o4000;
     const O_NOFOLLOW: i32 = 0o400000;
     let before = stamp(&fs::symlink_metadata(path)?)?;
     if expected.is_some_and(|stamp| stamp != &before) {
-        return Err(invalid(
+        return Err(SettingsError::Conflict(
             "Wallpaper file changed; select and review it again",
         ));
     }
@@ -180,23 +179,31 @@ fn checked_open(path: &Path, expected: Option<&Stamp>) -> io::Result<(fs::File, 
         .custom_flags(O_NONBLOCK | O_NOFOLLOW)
         .open(path)?;
     if stamp(&file.metadata()?)? != before {
-        return Err(invalid("Wallpaper changed before inspection"));
+        return Err(SettingsError::Conflict(
+            "Wallpaper changed before inspection",
+        ));
     }
     Ok((file, before))
 }
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn verify_path(path: &Path, expected: &Stamp) -> io::Result<()> {
+fn verify_path(path: &Path, expected: &Stamp) -> Result<(), SettingsError> {
     let (file, before) = checked_open(path, Some(expected))?;
     if stamp(&file.metadata()?)? != before || stamp(&fs::symlink_metadata(path)?)? != before {
-        return Err(invalid("Wallpaper changed while checking identity"));
+        return Err(SettingsError::Conflict(
+            "Wallpaper changed while checking identity",
+        ));
     }
     Ok(())
 }
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn read_bounded(path: &Path, expected: Option<&Stamp>, limit: u64) -> io::Result<(Stamp, Vec<u8>)> {
+fn read_bounded(
+    path: &Path,
+    expected: Option<&Stamp>,
+    limit: u64,
+) -> Result<(Stamp, Vec<u8>), SettingsError> {
     let (mut file, before) = checked_open(path, expected)?;
     if before.size > limit {
-        return Err(invalid("File exceeds review limit"));
+        return Err(SettingsError::Invalid("File exceeds review limit"));
     }
     let mut bytes = Vec::new();
     (&mut file).take(limit + 1).read_to_end(&mut bytes)?;
@@ -204,16 +211,16 @@ fn read_bounded(path: &Path, expected: Option<&Stamp>, limit: u64) -> io::Result
         || stamp(&file.metadata()?)? != before
         || stamp(&fs::symlink_metadata(path)?)? != before
     {
-        return Err(invalid("Wallpaper changed while reading"));
+        return Err(SettingsError::Conflict("Wallpaper changed while reading"));
     }
     Ok((before, bytes))
 }
 /// Read a bounded, regular local bundle manifest safely. The final path must
 /// be an existing non-symlink appearance.json and its content is not executed.
-pub fn read_bundle_manifest(path: &Path) -> io::Result<Vec<u8>> {
+pub fn read_bundle_manifest(path: &Path) -> Result<Vec<u8>, SettingsError> {
     valid_path(path)?;
     if path.file_name().and_then(|s| s.to_str()) != Some("appearance.json") {
-        return Err(invalid("Expected appearance.json"));
+        return Err(SettingsError::Invalid("Expected appearance.json"));
     }
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
@@ -221,61 +228,60 @@ pub fn read_bundle_manifest(path: &Path) -> io::Result<Vec<u8>> {
     }
     #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
     {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
+        Err(SettingsError::Unsupported(
             "Bundle reading requires Linux x86-64",
         ))
     }
 }
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn read_path(path: &Path, expected: Option<&Stamp>) -> io::Result<(Stamp, Vec<u8>)> {
+fn read_path(path: &Path, expected: Option<&Stamp>) -> Result<(Stamp, Vec<u8>), SettingsError> {
     let (before, bytes) = read_bounded(path, expected, MAX_WALLPAPER_BYTES)?;
     if !bytes.starts_with(b"\x89PNG\r\n\x1a\n")
         && !bytes.starts_with(b"\xff\xd8\xff")
         && !(bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"))
     {
-        return Err(invalid("Wallpaper requires PNG, JPEG or WebP"));
+        return Err(SettingsError::Invalid(
+            "Wallpaper requires PNG, JPEG or WebP",
+        ));
     }
     Ok((before, bytes))
 }
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
-fn read_path(_path: &Path, _expected: Option<&Stamp>) -> io::Result<(Stamp, Vec<u8>)> {
-    Err(io::Error::new(
-        io::ErrorKind::Unsupported,
+fn read_path(_path: &Path, _expected: Option<&Stamp>) -> Result<(Stamp, Vec<u8>), SettingsError> {
+    Err(SettingsError::Unsupported(
         "Wallpaper inspection requires Linux x86-64",
     ))
 }
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
-fn verify_path(_path: &Path, _expected: &Stamp) -> io::Result<()> {
-    Err(io::Error::new(
-        io::ErrorKind::Unsupported,
+fn verify_path(_path: &Path, _expected: &Stamp) -> Result<(), SettingsError> {
+    Err(SettingsError::Unsupported(
         "Wallpaper inspection requires Linux x86-64",
     ))
 }
 
-pub(super) fn parse(value: &Value) -> io::Result<Wallpaper> {
+pub(super) fn parse(value: &Value) -> Result<Wallpaper, SettingsError> {
     if value.is_null() {
         return Ok(Wallpaper::Default);
     }
     let doc = value
         .as_object()
-        .ok_or_else(|| invalid("Invalid wallpaper preference"))?;
+        .ok_or(SettingsError::Malformed("Invalid wallpaper preference"))?;
     let path = PathBuf::from(
         doc.get("path")
             .and_then(Value::as_str)
-            .ok_or_else(|| invalid("Invalid wallpaper path"))?,
+            .ok_or(SettingsError::Malformed("Invalid wallpaper path"))?,
     );
-    valid_path(&path)?;
+    valid_path(&path).map_err(SettingsError::in_document)?;
     let u = |key| {
         doc.get(key)
             .and_then(Value::as_u64)
-            .ok_or_else(|| invalid("Invalid wallpaper identity"))
+            .ok_or(SettingsError::Malformed("Invalid wallpaper identity"))
     };
     let i = |key| {
         doc.get(key)
             .and_then(Value::as_i64)
-            .ok_or_else(|| invalid("Invalid wallpaper identity"))
+            .ok_or(SettingsError::Malformed("Invalid wallpaper identity"))
     };
     let stamp = Stamp {
         device: u("device")?,
@@ -291,12 +297,13 @@ pub(super) fn parse(value: &Value) -> io::Result<Wallpaper> {
         || !(0..1_000_000_000).contains(&stamp.mtime_nanoseconds)
         || !(0..1_000_000_000).contains(&stamp.ctime_nanoseconds)
     {
-        return Err(invalid("Invalid wallpaper identity"));
+        return Err(SettingsError::Malformed("Invalid wallpaper identity"));
     }
-    let width = u32::try_from(u("width")?).map_err(|_| invalid("Invalid wallpaper dimensions"))?;
-    let height =
-        u32::try_from(u("height")?).map_err(|_| invalid("Invalid wallpaper dimensions"))?;
-    dimensions(width, height)?;
+    let width = u32::try_from(u("width")?)
+        .map_err(|_| SettingsError::Malformed("Invalid wallpaper dimensions"))?;
+    let height = u32::try_from(u("height")?)
+        .map_err(|_| SettingsError::Malformed("Invalid wallpaper dimensions"))?;
+    dimensions(width, height).map_err(SettingsError::in_document)?;
     Ok(Wallpaper::Image(WallpaperFile {
         path,
         stamp,
@@ -304,11 +311,11 @@ pub(super) fn parse(value: &Value) -> io::Result<Wallpaper> {
         height,
     }))
 }
-pub(super) fn encode(value: &Wallpaper) -> io::Result<Value> {
+pub(super) fn encode(value: &Wallpaper) -> Result<Value, SettingsError> {
     Ok(match value {
         Wallpaper::Default => Value::Null,
         Wallpaper::Image(file) => json!({
-            "path":file.path.to_str().ok_or_else(|| invalid("Wallpaper path must be UTF-8"))?,
+            "path":file.path.to_str().ok_or(SettingsError::Invalid("Wallpaper path must be UTF-8"))?,
             "device":file.stamp.device,"inode":file.stamp.inode,"size":file.stamp.size,
             "mtime_seconds":file.stamp.mtime_seconds,"mtime_nanoseconds":file.stamp.mtime_nanoseconds,
             "ctime_seconds":file.stamp.ctime_seconds,"ctime_nanoseconds":file.stamp.ctime_nanoseconds,
@@ -322,6 +329,7 @@ mod tests {
     use super::*;
     use std::{
         fs::{File, FileTimes},
+        io,
         os::unix::fs::symlink,
         sync::atomic::{AtomicU64, Ordering},
         time::Duration,
@@ -373,8 +381,14 @@ mod tests {
             (file.stamp.ctime_seconds, file.stamp.ctime_nanoseconds),
             (now.ctime_seconds, now.ctime_nanoseconds)
         );
-        assert!(file.verify_identity().is_err());
-        assert!(file.read_verified().is_err());
+        assert!(matches!(
+            file.verify_identity(),
+            Err(SettingsError::Conflict(_))
+        ));
+        assert!(matches!(
+            file.read_verified(),
+            Err(SettingsError::Conflict(_))
+        ));
     }
     #[test]
     fn refuses_special_links_oversize_and_invalid_dimensions() {
@@ -385,9 +399,15 @@ mod tests {
         symlink(&path, &link).unwrap();
         assert!(WallpaperCandidate::read(&link).is_err());
         assert!(WallpaperCandidate::read(&dir.0).is_err());
-        assert!(WallpaperCandidate::read(Path::new("relative.png")).is_err());
+        assert!(matches!(
+            WallpaperCandidate::read(Path::new("relative.png")),
+            Err(SettingsError::Invalid(_))
+        ));
         let (candidate, _) = WallpaperCandidate::read(&path).unwrap();
-        assert!(candidate.with_dimensions(8192, 8192).is_err());
+        assert!(matches!(
+            candidate.with_dimensions(8192, 8192),
+            Err(SettingsError::Invalid(_))
+        ));
         File::options()
             .write(true)
             .open(&path)

@@ -2,6 +2,7 @@
 #![deny(missing_docs)]
 mod color;
 mod design;
+mod error;
 #[cfg(feature = "files")]
 mod files;
 mod palettes;
@@ -10,6 +11,9 @@ mod roles;
 pub mod settings;
 pub use color::{Depth, Ink};
 pub use design::{Border, Design, State, Style};
+#[cfg(feature = "files")]
+pub use error::DesignError;
+pub use error::UnknownTheme;
 pub use roles::{Paint, Role};
 use serde::{Deserialize, Serialize};
 

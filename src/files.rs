@@ -1,8 +1,8 @@
 //! Bounded, host-supplied theme documents. No implicit file or network reads.
-use crate::{Border, Design, Ink, Role, Theme};
+use crate::{Border, Design, DesignError, Ink, Role, Theme};
 use serde_json::Value;
 
-fn ink(value: &str) -> Result<Ink, &'static str> {
+fn ink(value: &str) -> Result<Ink, DesignError> {
     if value == "default" {
         return Ok(Ink::Default);
     }
@@ -11,19 +11,19 @@ fn ink(value: &str) -> Result<Ink, &'static str> {
         && hex.bytes().all(|b| b.is_ascii_hexdigit())
     {
         let rgb = u32::from_str_radix(hex, 16)
-            .map_err(|_| "invalid RGB")?
+            .map_err(|_| DesignError::Value("invalid RGB"))?
             .to_be_bytes();
         return Ok(Ink::Rgb(rgb[1], rgb[2], rgb[3]));
     }
     value
         .parse::<u8>()
         .map(Ink::Index)
-        .map_err(|_| "expected #RRGGBB, index or default")
+        .map_err(|_| DesignError::Value("expected #RRGGBB, index or default"))
 }
 
-fn toml(t: &toml_edit::Table, depth: u8) -> Result<Value, &'static str> {
+fn toml(t: &toml_edit::Table, depth: u8) -> Result<Value, DesignError> {
     if depth > 1 {
-        return Err("unexpected section");
+        return Err(DesignError::Value("unexpected section"));
     }
     let mut result = serde_json::Map::new();
     for (key, item) in t.iter() {
@@ -36,7 +36,7 @@ fn toml(t: &toml_edit::Table, depth: u8) -> Result<Value, &'static str> {
         } else if let Some(v) = item.as_integer() {
             v.into()
         } else {
-            return Err("unsupported TOML value");
+            return Err(DesignError::Value("unsupported TOML value"));
         };
         result.insert(key.into(), value);
     }
@@ -46,20 +46,23 @@ fn toml(t: &toml_edit::Table, depth: u8) -> Result<Value, &'static str> {
 impl Design {
     /// Parse JSON or TOML, inheriting from a built-in palette. Unknown keys
     /// fail the entire document, so a failed reload leaves the old style intact.
-    pub fn parse(text: &str) -> Result<Self, &'static str> {
+    pub fn parse(text: &str) -> Result<Self, DesignError> {
         if text.len() > 65536 {
-            return Err("theme exceeds 64 KiB");
+            return Err(DesignError::TooLarge);
         }
         let doc = if text.trim_start().starts_with('{') {
-            serde_json::from_str(text).map_err(|_| "invalid JSON")?
+            serde_json::from_str(text).map_err(|_| DesignError::Syntax("invalid JSON"))?
         } else {
-            let document = toml_edit::Document::parse(text).map_err(|_| "invalid TOML")?;
+            let document = toml_edit::Document::parse(text)
+                .map_err(|_| DesignError::Syntax("invalid TOML"))?;
             toml(document.as_table(), 0)?
         };
-        let root = doc.as_object().ok_or("expected a theme object")?;
+        let root = doc
+            .as_object()
+            .ok_or(DesignError::Value("expected a theme object"))?;
         let mut design = match root
             .get("extends")
-            .map(|v| v.as_str().ok_or("expected theme name"))
+            .map(|v| v.as_str().ok_or(DesignError::Value("expected theme name")))
             .transpose()?
             .unwrap_or("vesper")
         {
@@ -69,15 +72,19 @@ impl Design {
         for (key, v) in root {
             match key.as_str() {
                 "extends" => {}
-                "ascii" => design.ascii = v.as_bool().ok_or("expected boolean")?,
+                "ascii" => {
+                    design.ascii = v.as_bool().ok_or(DesignError::Value("expected boolean"))?
+                }
                 "reduced_motion" => {
-                    design.reduced_motion = v.as_bool().ok_or("expected boolean")?
+                    design.reduced_motion =
+                        v.as_bool().ok_or(DesignError::Value("expected boolean"))?
                 }
                 "padding" => {
                     design.padding = v
                         .as_u64()
                         .filter(|&n| n <= 8)
-                        .ok_or("expected padding 0–8")? as u8
+                        .ok_or(DesignError::Value("expected padding 0–8"))?
+                        as u8
                 }
                 "border" => {
                     design.border = match v.as_str() {
@@ -87,16 +94,21 @@ impl Design {
                         Some("double") => Border::Double,
                         Some("ascii") => Border::Ascii,
                         Some("none") => Border::None,
-                        _ => return Err("unknown border"),
+                        _ => return Err(DesignError::Value("unknown border")),
                     }
                 }
                 "bold" | "underline" | "reverse" => {
-                    for (name, value) in v.as_object().ok_or("expected role map")? {
+                    for (name, value) in v
+                        .as_object()
+                        .ok_or(DesignError::Value("expected role map"))?
+                    {
                         let role = Role::ALL
                             .into_iter()
                             .find(|r| r.name() == name)
-                            .ok_or("unknown role")?;
-                        let enabled = value.as_bool().ok_or("expected boolean")?;
+                            .ok_or(DesignError::UnknownRole)?;
+                        let enabled = value
+                            .as_bool()
+                            .ok_or(DesignError::Value("expected boolean"))?;
                         let style = design.style_mut(role);
                         match key.as_str() {
                             "bold" => style.bold = enabled,
@@ -106,12 +118,17 @@ impl Design {
                     }
                 }
                 "foreground" | "background" => {
-                    for (name, value) in v.as_object().ok_or("expected role map")? {
+                    for (name, value) in v
+                        .as_object()
+                        .ok_or(DesignError::Value("expected role map"))?
+                    {
                         let role = Role::ALL
                             .into_iter()
                             .find(|r| r.name() == name)
-                            .ok_or("unknown role")?;
-                        let color = ink(value.as_str().ok_or("use a color string")?)?;
+                            .ok_or(DesignError::UnknownRole)?;
+                        let color = ink(value
+                            .as_str()
+                            .ok_or(DesignError::Value("use a color string"))?)?;
                         let style = design.style_mut(role);
                         if key == "foreground" {
                             style.fg = color;
@@ -120,7 +137,7 @@ impl Design {
                         }
                     }
                 }
-                _ => return Err("unknown theme key"),
+                _ => return Err(DesignError::UnknownKey),
             }
         }
         if design.ascii && design.border != Border::None {
@@ -137,16 +154,23 @@ fn equivalent_documents_and_strict_validation() {
     let result = Design::parse(json).unwrap();
     assert_eq!(Design::parse(toml).unwrap(), result);
     assert_eq!(result.style(Role::Accent).fg, Ink::Rgb(152, 52, 221));
-    for bad in [
-        "extends='nonexistent'",
-        "padding=10",
-        "[foreground]\ntitle='fail'",
-        "[foreground]\nbody='#zzzzzz'",
-        "{",
-        "ascii='false'",
+    for (bad, reason) in [
+        ("extends='nonexistent'", DesignError::UnknownTheme),
+        ("padding=10", DesignError::Value("expected padding 0–8")),
+        ("[foreground]\ntitle='fail'", DesignError::UnknownRole),
+        (
+            "[foreground]\nbody='#zzzzzz'",
+            DesignError::Value("expected #RRGGBB, index or default"),
+        ),
+        ("{", DesignError::Syntax("invalid JSON")),
+        ("=", DesignError::Syntax("invalid TOML")),
+        ("future=1", DesignError::UnknownKey),
+        ("ascii='false'", DesignError::Value("expected boolean")),
     ] {
-        assert!(Design::parse(bad).is_err());
+        assert_eq!(Design::parse(bad), Err(reason), "{bad}");
     }
+    let large = " ".repeat(65537);
+    assert_eq!(Design::parse(&large), Err(DesignError::TooLarge));
 }
 
 #[test]

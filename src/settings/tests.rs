@@ -35,7 +35,10 @@ fn reads_never_create_and_writes_preserve_other_settings() {
     assert_eq!(doc["font"], "Noto Sans");
     assert_eq!(doc["unknown"]["future"], true);
     assert_eq!(doc["theme"], "arctic");
-    assert!(store.write(Theme::Mono).is_err());
+    assert!(matches!(
+        store.write(Theme::Mono),
+        Err(SettingsError::Invalid(_))
+    ));
 }
 #[test]
 fn independent_appearance_fields_preserve_legacy_and_unknown_data() {
@@ -70,7 +73,10 @@ fn independent_appearance_fields_preserve_legacy_and_unknown_data() {
     for invalid in ["0", "151", "1.25", "null", "\"125\""] {
         let body = format!(r#"{{"theme":"rose","ui_font_scale":{invalid}}}"#);
         fs::write(store.path(), &body).unwrap();
-        assert!(store.read_appearance().is_err());
+        assert!(matches!(
+            store.read_appearance(),
+            Err(SettingsError::Malformed(_))
+        ));
         assert!(store.write_font_scale(scale).is_err());
         assert!(store.write(Theme::Ocean).is_err());
         assert_eq!(fs::read_to_string(store.path()).unwrap(), body);
@@ -96,10 +102,16 @@ fn reviewed_wallpaper_merges_only_its_field_and_refuses_stale_identity() {
     store.write_wallpaper(None, &selection).unwrap();
     assert_eq!(store.read_wallpaper().unwrap(), Some(selection.clone()));
     let body = fs::read_to_string(store.path()).unwrap();
-    assert!(store.write_wallpaper(None, &Wallpaper::Default).is_err());
+    assert!(matches!(
+        store.write_wallpaper(None, &Wallpaper::Default),
+        Err(SettingsError::Conflict(_))
+    ));
     assert_eq!(fs::read_to_string(store.path()).unwrap(), body);
     fs::write(&path, b"\x89PNG\r\n\x1a\nchanged!").unwrap();
-    assert!(store.write_wallpaper(Some(&selection), &selection).is_err());
+    assert!(matches!(
+        store.write_wallpaper(Some(&selection), &selection),
+        Err(SettingsError::Conflict(_))
+    ));
     assert_eq!(fs::read_to_string(store.path()).unwrap(), body);
     // An explicit default reset remains possible even if the old image is gone.
     store
@@ -126,7 +138,10 @@ fn invalid_and_locked_settings_are_never_overwritten() {
     let store = ThemeStore::at(dir.0.join("settings.json"));
     fs::write(store.path(), "{broken").unwrap();
     assert!(store.read().is_err());
-    assert!(store.write(Theme::Vesper).is_err());
+    assert!(matches!(
+        store.write(Theme::Vesper),
+        Err(SettingsError::Malformed(_))
+    ));
     assert_eq!(fs::read_to_string(store.path()).unwrap(), "{broken");
     fs::write(store.path(), r#"{"theme":"vesper"}"#).unwrap();
     let lock = OpenOptions::new()
@@ -142,7 +157,10 @@ fn invalid_and_locked_settings_are_never_overwritten() {
                 .unwrap()
         });
     lock.lock().unwrap();
-    assert!(store.write(Theme::Ocean).is_err());
+    assert!(matches!(
+        store.write(Theme::Ocean),
+        Err(SettingsError::Busy)
+    ));
     assert_eq!(store.read().unwrap(), Some(Theme::Vesper));
 }
 
@@ -176,4 +194,44 @@ fn resolve_user_theme_follows_monochrome_explicit_saved_then_dragon() {
         resolve_user_theme_from(Some(&store), None, true),
         Theme::Mono
     );
+}
+
+#[test]
+fn a_saved_bad_value_is_told_apart_from_a_bad_request_and_a_refused_file() {
+    let dir = Temp::new();
+    let store = ThemeStore::at(dir.0.join("settings.json"));
+    let expected = AppearanceSnapshot::default();
+    let write = |expected, icons| {
+        store.write_bundle(
+            expected,
+            Theme::Ocean,
+            FontScale::DEFAULT,
+            &Wallpaper::Default,
+            icons,
+        )
+    };
+    assert!(matches!(
+        write(&expected, "../icons"),
+        Err(SettingsError::Invalid(_))
+    ));
+    write(&expected, "hicolor").unwrap();
+    assert!(matches!(
+        write(&expected, "hicolor"),
+        Err(SettingsError::Conflict(_))
+    ));
+    for body in [
+        r#"{"icon_theme":"../icons"}"#,
+        r#"{"wallpaper":{"path":"relative.png"}}"#,
+    ] {
+        fs::write(store.path(), body).unwrap();
+        assert!(matches!(
+            store.read_snapshot(),
+            Err(SettingsError::Malformed(_))
+        ));
+    }
+    let blocked = ThemeStore::at(store.path().join("settings.json"));
+    assert!(matches!(
+        blocked.write(Theme::Ocean),
+        Err(SettingsError::Io(_))
+    ));
 }

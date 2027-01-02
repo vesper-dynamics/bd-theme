@@ -1,5 +1,17 @@
 # Change history
 
+## 0.6.0 · Unreleased
+
+Errors are typed, so a caller can tell a conflict from a busy lock or a damaged file. Names, stored settings and behavior are unchanged. There are no compatibility aliases.
+
+| 0.5 | 0.6 |
+| --- | --- |
+| `ThemeStore`, `WallpaperCandidate`, `WallpaperFile` and `read_bundle_manifest` return `io::Error` | `settings::SettingsError` |
+| `io::ErrorKind::InvalidData` | `Invalid`, `Malformed` or `Conflict` |
+| `io::ErrorKind::Other` from a contended lock | `Busy` |
+| `Design::parse` returns `&'static str` | `DesignError` |
+| `<Theme as FromStr>::Err` is `&'static str` | `UnknownTheme` |
+
 ## 0.5.0 · 2027-01-02 · unreleased
 
 Add `Depth::from_colors` and `Theme::design(depth)`, so terminal applications resolve color depth and monochrome in one call.

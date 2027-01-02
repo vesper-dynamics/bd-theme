@@ -152,12 +152,12 @@ impl Theme {
 }
 
 impl FromStr for Theme {
-    type Err = &'static str;
+    type Err = crate::UnknownTheme;
     fn from_str(name: &str) -> Result<Self, Self::Err> {
         Self::ALL
             .into_iter()
             .find(|v| v.name() == name)
-            .ok_or("unknown theme")
+            .ok_or(crate::UnknownTheme)
     }
 }
 
@@ -174,7 +174,7 @@ fn names_and_focus_round_trip() {
         cycle = cycle.next();
     }
     assert_eq!(cycle, Theme::default());
-    assert!("other".parse::<Theme>().is_err());
+    assert_eq!("other".parse::<Theme>(), Err(crate::UnknownTheme));
 }
 
 impl Role {

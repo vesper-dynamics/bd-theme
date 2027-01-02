@@ -10,8 +10,8 @@ Theme::ALL lists sixteen stable identities, including monochrome. Theme::PRODUCT
 
 ## Built-in palettes
 
-- **Dark:** Vesper, Aurora, Ember, Matrix, Obsidian, Ocean, Forest, Rose, Solar, Midnight.
-- **Light:** Dawn (warm ivory) and Arctic (cool white). The existing `Design::paper()` preset remains available.
+- **Dark:** Vesper, Aurora, Ember, Matrix, Obsidian, Ocean, Forest, Rose, Solar, Midnight, Dark (neutral) and Dragon (black and blood red, the product default).
+- **Light:** Dawn (warm ivory), Arctic (cool white) and Light (neutral). The existing `Design::paper()` preset remains available.
 - **Mono:** terminal defaults and non-color emphasis.
 
 All eight added identities resolve the full semantic role set, including explicit raised surfaces and light-theme status inks. New palettes meet 4.5:1 nominal text contrast across every role. Use lowercase names in settings and `extends` in custom palette files.
@@ -40,7 +40,7 @@ Use `Theme::NAMES` in command choices, `name.parse::<Theme>()` to resolve a sele
 
 `theme.design(Depth::from_colors(colors))` is the usual terminal appearance. `Design::from(Theme::Vesper)` and `Design::paper()` supply dark and light styles. Call `resolve(Depth::Ansi16)`, `Indexed`, `TrueColor` or `Mono` once per display change. `low_contrast` reports nominal foreground/background pairs under a chosen ratio. Remapped slots and terminal defaults need visual testing.
 
-Enable `files` to parse a host-supplied JSON object or TOML document under 64 KiB. See [dusk.toml](examples/dusk.toml). `extends` is a built-in name or `paper`. Optional `foreground` and `background` maps take names from `Role::ALL` and string values `#RRGGBB`, `0` through `255`, or `default`. Set `border` to none, square, rounded, heavy, double or ascii, `padding` to 0–8 and `ascii` or `reduced_motion` to a boolean. Parse a new snapshot before replacing a working design.
+Enable `files` to parse a host-supplied JSON object or TOML document under 64 KiB. See [dusk.toml](examples/dusk.toml). `extends` is a built-in name or `paper`. Optional `foreground` and `background` maps take names from `Role::ALL` and string values `#RRGGBB`, `0` through `255`, or `default`. Set `border` to none, square, rounded, heavy, double or ascii, `padding` to 0–8 and `ascii` or `reduced_motion` to a boolean. Parse a new snapshot before replacing a working design. `DesignError` tells a syntax error from an unknown theme, role or key and from a value that does not fit.
 
 ## Interactive states and documents
 
@@ -67,6 +67,11 @@ selection writes it. Writers cooperate
 through a nonblocking file lock, preserve unknown fields and atomically replace
 the file. Malformed, symlinked or contended settings are not overwritten.
 Mono remains a local override rather than a shared GUI palette.
+
+`SettingsError` says what the caller can do: choose another value (`Invalid`),
+repair the saved file (`Malformed`), review again (`Conflict`) or try again
+(`Busy`). `Unsupported` and `Io` cover the platform and the system. A failed
+write changes no settings.
 
 The optional `wallpaper` preference is separate from palette and typography:
 absent means no configured background, null explicitly requests the built-in

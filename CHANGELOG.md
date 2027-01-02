@@ -1,6 +1,6 @@
 # Change history
 
-## 0.5.0-dev · 2027-01-02 · unreleased
+## 0.5.0 · 2027-01-02 · unreleased
 
 Add `Depth::from_colors` and `Theme::design(depth)`, so terminal applications resolve color depth and monochrome in one call.
 

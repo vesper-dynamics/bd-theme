@@ -80,8 +80,8 @@ static ANSI_FG_CUES: std::sync::LazyLock<[[String; Role::ALL.len()]; Theme::ALL.
     });
 
 impl Theme {
-    /// Product appearance for a Baby Dragon desktop session with no saved choice.
-    /// Independent terminal programs retain their historical Vesper default.
+    /// Product appearance for graphical and terminal applications with no saved
+    /// or explicit choice. `Theme::default()` stays Vesper for stored settings.
     pub const PRODUCT_DEFAULT: Self = Self::Dragon;
 
     /// Stable display labels and values for the theme chooser.

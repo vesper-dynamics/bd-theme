@@ -6,7 +6,7 @@ Provide stable visual roles independently of the renderer.
 
 [Build & run](#try-it) · [Checks](scripts/check) · [Development checkpoint](HANDOFF.md) · [Baby Dragon](https://github.com/vesper-dynamics/baby-dragon)
 
-Theme::ALL lists sixteen stable identities, including monochrome. Vesper remains the independent terminal default; Theme::PRODUCT_DEFAULT is Dragon for the desktop. Existing lowercase identities are unchanged. resolve(true) yields Mono. colors returns optional indexed foreground, background, selection, accent, highlight, muted and alert values. A renderer supplies typography and emphasis.
+Theme::ALL lists sixteen stable identities, including monochrome. Theme::PRODUCT_DEFAULT, Dragon, is the default for graphical and terminal applications with no saved or explicit choice; Theme::default() stays Vesper for stored settings. Existing lowercase identities are unchanged. resolve(true) yields Mono. colors returns optional indexed foreground, background, selection, accent, highlight, muted and alert values. A renderer supplies typography and emphasis.
 
 ## Built-in palettes
 
@@ -38,7 +38,7 @@ Use `Theme::NAMES` in command choices, `name.parse::<Theme>()` to resolve a sele
 
 ## Design snapshots
 
-`Design::from(Theme::Vesper)` and `Design::paper()` supply dark and light styles. Call `resolve(Depth::Ansi16)`, `Indexed`, `TrueColor` or `Mono` once per display change. `low_contrast` reports nominal foreground/background pairs under a chosen ratio. Remapped slots and terminal defaults need visual testing.
+`theme.design(Depth::from_colors(colors))` is the usual terminal appearance. `Design::from(Theme::Vesper)` and `Design::paper()` supply dark and light styles. Call `resolve(Depth::Ansi16)`, `Indexed`, `TrueColor` or `Mono` once per display change. `low_contrast` reports nominal foreground/background pairs under a chosen ratio. Remapped slots and terminal defaults need visual testing.
 
 Enable `files` to parse a host-supplied JSON object or TOML document under 64 KiB. See [dusk.toml](examples/dusk.toml). `extends` is a built-in name or `paper`. Optional `foreground` and `background` maps take names from `Role::ALL` and string values `#RRGGBB`, `0` through `255`, or `default`. Set `border` to none, square, rounded, heavy, double or ascii, `padding` to 0–8 and `ascii` or `reduced_motion` to a boolean. Parse a new snapshot before replacing a working design.
 

@@ -1,5 +1,9 @@
 # Change history
 
+## 0.5.0-dev · 2027-01-02 · unreleased
+
+Add `Depth::from_colors` and `Theme::design(depth)`, so terminal applications resolve color depth and monochrome in one call.
+
 ## Expanded palettes · 2026-12-26
 
 Add Obsidian, Dawn, Ocean, Forest, Rose, Solar, Arctic and Midnight. Preserve the original identifiers, colors and monochrome behavior; verify all 30 new role pairs at 4.5:1 nominal contrast.

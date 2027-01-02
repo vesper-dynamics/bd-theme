@@ -13,6 +13,18 @@ pub enum Depth {
     TrueColor,
 }
 
+impl Depth {
+    /// Classify a nominal color count, such as the one a terminal reports.
+    pub const fn from_colors(colors: u32) -> Self {
+        match colors {
+            0 => Self::Mono,
+            1..=16 => Self::Ansi16,
+            17..=256 => Self::Indexed,
+            _ => Self::TrueColor,
+        }
+    }
+}
+
 /// A portable foreground or background.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ink {
@@ -88,5 +100,17 @@ impl Ink {
         let a = brightness(self.rgb()?);
         let b = brightness(other.rgb()?);
         Some((a.max(b) + 0.05) / (a.min(b) + 0.05))
+    }
+}
+
+#[test]
+fn depth_follows_the_reported_color_count() {
+    for (colors, depth) in [
+        (0, Depth::Mono),
+        (16, Depth::Ansi16),
+        (256, Depth::Indexed),
+        (1 << 24, Depth::TrueColor),
+    ] {
+        assert_eq!(Depth::from_colors(colors), depth);
     }
 }

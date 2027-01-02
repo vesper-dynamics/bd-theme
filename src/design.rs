@@ -70,6 +70,14 @@ impl From<Theme> for Design {
     }
 }
 
+impl Theme {
+    /// The complete appearance of this theme at a terminal's color depth.
+    /// [`Depth::Mono`] always yields the monochrome appearance.
+    pub fn design(self, depth: Depth) -> Design {
+        Design::from(self.resolve(depth == Depth::Mono)).resolve(depth)
+    }
+}
+
 impl Design {
     /// Light palette for bright workspaces.
     pub fn paper() -> Self {

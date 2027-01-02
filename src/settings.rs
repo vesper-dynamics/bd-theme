@@ -302,6 +302,7 @@ impl ThemeStore {
             TryLockError::WouldBlock => SettingsError::Busy,
             TryLockError::Error(error) => error.into(),
         })?;
+        let _lock = Locked(lock);
         let mut doc = self.document()?;
         let before = appearance(&doc)?;
         let original = doc.clone();
@@ -342,6 +343,14 @@ impl ThemeStore {
             let _ = fs::remove_file(&temp);
         }
         result
+    }
+}
+/// Unlocks when dropped. Closing the file is not enough: a program that is being
+/// started at that moment holds a copy of it, and with it the lock.
+struct Locked(File);
+impl Drop for Locked {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
     }
 }
 /// Validated freedesktop icon theme identifier, never a path.

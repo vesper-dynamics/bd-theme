@@ -4,6 +4,8 @@
 
 Errors are typed, so a caller can tell a conflict from a busy lock or a damaged file. Names, stored settings and behavior are unchanged. There are no compatibility aliases.
 
+Fix a program started while settings were being saved keeping them locked, which made later changes fail as `Busy`.
+
 | 0.5 | 0.6 |
 | --- | --- |
 | `ThemeStore`, `WallpaperCandidate`, `WallpaperFile` and `read_bundle_manifest` return `io::Error` | `settings::SettingsError` |

@@ -235,3 +235,15 @@ fn a_saved_bad_value_is_told_apart_from_a_bad_request_and_a_refused_file() {
         Err(SettingsError::Io(_))
     ));
 }
+
+#[test]
+fn a_copy_of_the_lock_in_a_starting_program_does_not_hold_it() {
+    let folder = Temp::new();
+    let path = folder.0.join("settings.lock");
+    let file = File::create(&path).unwrap();
+    file.try_lock().unwrap();
+    // What a child process has between its start and its program.
+    let _inherited = file.try_clone().unwrap();
+    drop(Locked(file));
+    assert!(File::open(&path).unwrap().try_lock().is_ok());
+}
